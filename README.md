@@ -4,6 +4,7 @@
 
 - **Author:** Mustafa Ahmed (Independent Researcher, ORCID: [0009-0006-7874-8328](https://orcid.org/0009-0006-7874-8328))
 - **Repository:** [https://github.com/mustafa-sec/agent-privilege-boundary](https://github.com/mustafa-sec/agent-privilege-boundary)
+- **Zenodo DOI (`v1.0.0`):** [10.5281/zenodo.24853311](https://doi.org/10.5281/zenodo.24853311) (Concept DOI: [10.5281/zenodo.24853310](https://doi.org/10.5281/zenodo.24853310))
 - **Preprint:** [`paper/main.pdf`](paper/main.pdf)
 - **Verification:** `./verify_all.sh` (Pure Lean 4.36.0 `Init`-only kernel replay + 547 stdlib numerical/statistical assertions + SHA-256 manifest + hygiene audit)
 
