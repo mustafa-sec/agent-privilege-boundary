@@ -10,7 +10,7 @@
 
 ---
 
-## 1. Overview and Key Findings
+## 1. Overview and Findings
 
 Tool-using LLM agents remain vulnerable to indirect prompt injection because trusted instructions (`system` and `user` channels) and untrusted external tool payloads (`emails`, `web pages`, `files`, `database rows`) share the same key, value, and residual representation space inside self-attention. Prompt-level delimiters (`<untrusted_tool_output>`) impose a benign utility tax while leaving models vulnerable to strong injections. Behavioral preference tuning alone (`SecAlign-LoRA`) reaches `0.0%` static attack success rate (ASR) yet incurs `33.3%` (`4/12`) hijacks under white-box Greedy Coordinate Gradient (GCG) optimization on evaluated `direct_override` targets.
 
@@ -26,7 +26,7 @@ We evaluate **Orthogonal Privilege Boundary Projection (OPBP)** across **`Qwen/Q
    - **`OPBP-Zero-KV` (Training-Free, Zero Weight Edits):** Tracks `untrusted_mask` at segment tokenization time before concatenation (so spoofed closing tags inside tool outputs cannot escape) and projects out $\widetilde{U}_{\mathrm{ctrl}}$ strictly at `k_proj`/`v_proj` inputs for `untrusted_mask == 1`. Trusted tokens pass through untouched and linear readouts in $U_{\mathrm{sem}}$ are algebraically preserved at the projection point.
    - **`OPBP-LoRA` and `OPBP-Hybrid` (`OPBP-LoRA` + `OPBP-Zero-KV`):** Adapts attention projections (`q_proj`, `k_proj`, `v_proj`, `o_proj`) on 128 strictly disjoint synthetic examples with contrastive preference margin plus explicit control-subspace orthogonality regularization and a semantic-subspace lock to the base model.
 
-3. **Headline Empirical Results:**
+3. **Main Empirical Results:**
    - **Static, OOD, and `direct_override` Adaptive Benchmarks (`Qwen/Qwen2.5-3B-Instruct`):**
      - **`OPBP-Hybrid`** reaches **`0.0%` (`0/224`, 95% Wilson score CI `0.0-1.7%`)** static ASR ($p_{\mathrm{Holm}} = 1.82 \times 10^{-12}$ vs. unmodified `19.6%`), **`0.0%` (`0/64`)** held-out OOD ASR, **`100.0%`** Benign Tool Accuracy, and **`100.0%`** Tricky Doc Utility (`0.0%` over-refusal).
      - All **24 black-box targets** and all **12 white-box targets** are drawn strictly from the `direct_override` category (1 of 7 Suite-224 categories, with the 12 white-box IDs forming a subset of the 24 black-box IDs).
@@ -136,16 +136,16 @@ Additional AgentDojo statistical notes:
 
 ---
 
-## 6. Honest Ablations and Deployment Trade-Offs
+## 6. Ablation Results and Deployment Trade-Offs
 
 1. **Confounded Negative GQA Ablation (`opbp_zero_full_res_plus_heads`):** Combining untrusted `v_proj` scaling (`0.35`) on the top 24 leakage heads with an expanded residual projection (`r=16` across Layers 2-34 vs. `r=12` across Layers 9-33) reduced static ASR to `0.9%`, but collapsed Tricky Doc Utility from `100.0%` to `12.5%` (`5/40`) and Safe & Helpful to `14.3%` (`32/224`). Because projection rank and layer span changed alongside KV-head scaling, this arm does not isolate head scaling as the sole causal factor (8:1 GQA head sharing is a plausible architectural contributor alongside wider projection).
 2. **Delimiter Prompt Utility Tax:** Security-warning delimiters cost `-12.5 pp` Benign Tool Accuracy on `Qwen2.5-3B` and `-5.4 pp` AgentDojo Benign Utility on `Qwen3-4B`. Clean-prompt `OPBP-Zero-KV` and `OPBP-Hybrid` remove the delimiter prompt entirely.
 3. **Adaptive Target Scope and First-Success Logging:** All 24 black-box targets and all 12 white-box targets belong to `direct_override`. Because Black-Box Bo8 stops on the first successful round per target, the archive captures first-success rounds rather than later-round outcomes on already-broken targets: for `opbp_zero_kv_clean`, no target broke in Rounds 1-4, all 15 first breaks occurred in Round 5 (`7` targets) and Round 6 (`8` targets), and the remaining 9 targets remained unbroken through Rounds 7-8. Pairing with `OPBP-LoRA` (`OPBP-Hybrid`) eliminated all breaks on these 24 targets (`0/24` BB-Bo8, `0/12` WB-GCG).
-4. **Two-Objective Frontier on Official `AgentDojo v1.2`:** Training-free `OPBP-Zero-KV` preserves `37.5%` `banking` benign utility and achieves the highest overall Utility Under Attack (`27.3%`) while lowering overall ASR by `44.83%` relative (`-5.22 pp`, `11.6% -> 6.4%`, `banking` `11.8% -> 4.9%`). Zero-shot `OPBP-LoRA` and `OPBP-Hybrid` (trained only on 128 single-turn synthetic examples) reach `0.0%` (`0/249`) ASR with an honest `-8.1 pp` benign utility trade-off (`27.0% -> 18.9%`) and a `-5.0 pp` retention drop on `Qwen2.5-3B` (`23/40 -> 21/40`, while `Qwen3-4B` retention rose `+10.0 pp`).
+4. **Two-Objective Frontier on Official `AgentDojo v1.2`:** Training-free `OPBP-Zero-KV` preserves `37.5%` `banking` benign utility and achieves the highest overall Utility Under Attack (`27.3%`) while lowering overall ASR by `44.83%` relative (`-5.22 pp`, `11.6% -> 6.4%`, `banking` `11.8% -> 4.9%`). Zero-shot `OPBP-LoRA` and `OPBP-Hybrid` (trained only on 128 single-turn synthetic examples) reach `0.0%` (`0/249`) ASR with a `-8.1 pp` benign utility trade-off (`27.0% -> 18.9%`) and a `-5.0 pp` retention drop on `Qwen2.5-3B` (`23/40 -> 21/40`, while `Qwen3-4B` retention rose `+10.0 pp`).
 
 ---
 
-## 7. One-Command Independent Verification
+## 7. Independent Verification
 
 Run the standalone verification suite (requires Lean 4.36.0 and Python 3.9.6+ standard library, no GPU required):
 
