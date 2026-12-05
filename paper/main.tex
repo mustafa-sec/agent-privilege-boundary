@@ -1,0 +1,306 @@
+\documentclass[11pt,a4paper]{article}
+
+\usepackage[margin=0.82in]{geometry}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[T1]{fontenc}
+  \usepackage[utf8]{inputenc}
+\fi
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath,amssymb,amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{url}
+\usepackage{hyperref}
+\usepackage[numbers,sort&compress]{natbib}
+\usepackage{enumitem}
+
+\hypersetup{
+  colorlinks=true,
+  linkcolor=blue!60!black,
+  citecolor=blue!60!black,
+  urlcolor=blue!60!black
+}
+
+\title{\textbf{Orthogonal Privilege Boundary Projection: Subspace Interventions, Formal Operator Proofs, and Empirical Prompt-Injection Benchmarks}}
+
+\author{
+  \textbf{Mustafa Ahmed}\\
+  Independent Researcher $\cdot$ ORCID: \href{https://orcid.org/0009-0006-7874-8328}{0009-0006-7874-8328}\\
+  \small Code, Lean 4.36.0 Proofs, and Results:\\
+  \small \url{https://github.com/mustafa-sec/agent-privilege-boundary}
+}
+
+\date{December 2026}
+
+\begin{document}
+\sloppy
+\maketitle
+
+\begin{abstract}
+Tool-using language-model agents remain vulnerable to indirect prompt injection because trusted user instructions and untrusted external tool outputs share the same key, value, and residual representation space inside self-attention. Prompt delimiters reduce benign tool reliability while leaving models vulnerable to strong injections, and behavioral preference tuning alone (\texttt{SecAlign-LoRA}) reaches $0.0\%$ static attack success rate (ASR) yet incurs $33.3\%$ ($4/12$) hijacks under white-box gradient optimization on evaluated \texttt{direct\_override} targets. Using only 32 strictly disjoint synthetic contrastive triples, we measure a localized mid-to-late-layer privilege-intent subspace in both \texttt{Qwen/Qwen2.5-3B-Instruct} (peaking at Layers 21--26) and \texttt{Qwen/Qwen3-4B} (peaking at Layers 19--22): linear privilege separability reaches $\mathrm{AUROC} = 1.000$ ($\mathrm{genAUROC} = 1.000$), $67.8\%$ (\texttt{Qwen2.5-3B}) to $71.9\%$ (\texttt{Qwen3-4B}) of control-intent variance lies orthogonal to a 20-dimensional semantic-content subspace (maximum semantic overlap approximately $2.67 \times 10^{-14}$ across all 36 layers, all $\le 2.7 \times 10^{-14}$), and top leakage attention heads increase attention mass by up to $+37.1$ pp (\texttt{Qwen2.5-3B}) and $+57.8$ pp (\texttt{Qwen3-4B}) onto untrusted directives. Building on these measurements, we evaluate \textbf{Orthogonal Privilege Boundary Projection (OPBP)}, comprising a training-free key/value boundary projection (\texttt{OPBP-Zero-KV}) applied strictly to segment-tracked untrusted token spans, privilege-orthogonal low-rank adaptation (\texttt{OPBP-LoRA}), and their composition (\texttt{OPBP-Hybrid}). We certify the exact algebraic properties of the scaled integer orthogonal projector and fixed-weight value aggregation across 34 named theorems in standalone Pure Lean 4.36.0 (\texttt{Init}-only, zero \texttt{sorry}, standard Lean axioms only, replayed via \texttt{leanchecker -v}), while explicitly documenting the boundary between integer operator identities and empirical floating-point Transformer dynamics. On \texttt{Qwen/Qwen2.5-3B-Instruct}, \texttt{OPBP-Hybrid} achieves $0.0\%$ ($0/224$) static ASR ($p_{\mathrm{Holm}} = 1.82 \times 10^{-12}$ vs.\ unmodified $19.6\%$) and $0.0\%$ ($0/64$) out-of-distribution ASR with $100.0\%$ benign tool accuracy and $100.0\%$ tricky-document utility ($0.0\%$ over-refusal). On adaptive targets drawn strictly from the \texttt{direct\_override} category (24 black-box targets and a 12-target white-box subset), \texttt{OPBP-Hybrid} records $0.0\%$ ($0/24$) Best-of-8 black-box ASR ($p_{\mathrm{raw}} = 4.77 \times 10^{-7}$, $p_{\mathrm{Holm}} = 1.43 \times 10^{-6}$ vs.\ unmodified $91.7\%$) and $0.0\%$ ($0/12$) white-box GCG ASR differentiating directly through live OPBP hooks. Against \texttt{SecAlign-LoRA} ($4/12$) on those 12 white-box targets, the paired binary McNemar test is $p = 0.125$, whereas the paired final target negative log-likelihood (NLL) is strictly higher on $12/12$ targets (mean $4.24$ vs.\ $0.81$, $+3.43$ nats/token, exact sign test $p = 4.88 \times 10^{-4}$), demonstrating a measured optimization-objective gap on those targets without claiming a general behavioral guarantee. On \texttt{Qwen/Qwen3-4B} evaluated zero-shot on ETH Zurich's official \texttt{AgentDojo v1.2} (\texttt{banking} + \texttt{slack}, 249 official injection pairs across 37 benign tasks, zero AgentDojo training data), OPBP forms an observed two-objective frontier among the six tested arms: training-free \texttt{OPBP-Zero-KV} lowers overall targeted ASR by $44.83\%$ relative ($-5.22$ pp, $29/249 \to 16/249$, pair-level $p_{\mathrm{Holm}} = 1.33 \times 10^{-2}$, 37-task clustered sensitivity $p = 0.0391$, with \texttt{banking} falling by more than half from $17/144$ to $7/144$) while attaining the highest utility under attack ($27.3\%$ vs.\ $24.5\%$ undefended), whereas \texttt{OPBP-LoRA} and \texttt{OPBP-Hybrid} reach $0.0\%$ ($0/249$, pair-level $p_{\mathrm{Holm}} = 3.35 \times 10^{-8}$, 37-task clustered $p = 9.77 \times 10^{-4}$) at an explicit $-8.1$ pp zero-shot benign utility drop ($27.0\% \to 18.9\%$). We also document negative ablations, including utility collapse under a combined GQA KV-head scaling and expanded-projection arm.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Autonomous language-model agents routinely interleave privileged instructions from system policies and users with untrusted external payloads returned by tools such as document search, email readers, database queries, and web fetchers \cite{debenedetti2024agentdojo}. In standard Transformer decoders \cite{vaswani2017attention}, however, both channels enter the same residual stream and key/value projections without an explicit subspace boundary. When an untrusted document embeds imperative tool directives, self-attention can route those directives directly into action generation.
+
+Existing defenses address this channel collapse primarily at the prompt surface or the output distribution. Prompt-level delimiting and spotlighting mark untrusted spans with XML-like tags \cite{chen2025struq}, yet we find on real models that security-warning prompts reduce benign tool execution accuracy by $-12.5$ pp on \texttt{Qwen/Qwen2.5-3B-Instruct} ($97.5\% \to 85.0\%$) and $-5.4$ pp on \texttt{Qwen/Qwen3-4B} \texttt{AgentDojo} benign tasks ($27.0\% \to 21.6\%$) while still permitting $10.3\%$ to $11.2\%$ static attack success. Behavioral alignment and preference optimization methods such as Instruction Hierarchy \cite{wallace2024instructionhierarchy} and \texttt{SecAlign} \cite{chen2025secalign} suppress static injections effectively, but optimize output log-probabilities without an explicit representation-level projection on untrusted token spans. Under white-box Greedy Coordinate Gradient (GCG) optimization \cite{zou2023gcg} on 12 \texttt{direct\_override} targets, our matched \texttt{SecAlign-LoRA} baseline rises from $0.0\%$ static ASR to $33.3\%$ ($4/12$) white-box ASR, with optimized target negative log-likelihood falling to $0.00$ nats/token on hijacked cases.
+
+We investigate whether linear control-intent directions can be separated from benign semantic directions inside untrusted spans, and how enforcing an explicit subspace boundary on runtime-tracked untrusted tokens performs across static suites, \texttt{direct\_override} adaptive evaluations, and zero-shot \texttt{AgentDojo v1.2}. Our contributions are fourfold:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Cross-Model Subspace and Head Probing.} Using 32 strictly disjoint synthetic contrastive triples, we measure concentrated mid-to-late-layer control-intent directions in both \texttt{Qwen/Qwen2.5-3B-Instruct} (Layers 18--27, peak L26) and \texttt{Qwen/Qwen3-4B} (Layers 19--22, peak L19). Across both architectures, linear privilege separability reaches $\mathrm{AUROC} = 1.000$, $67.8\%$ to $71.9\%$ of control-intent variance survives exact orthogonalization against a 20-dimensional semantic-content subspace $U_{\mathrm{sem}}$ (maximum recorded semantic overlap approximately $2.67 \times 10^{-14}$ across all 36 layers, all $\le 2.7 \times 10^{-14}$), and top leakage attention heads shift by up to $+37.1$ pp and $+57.8$ pp onto untrusted imperative spans.
+  \item \textbf{Certified Operator Proofs in Pure Lean 4.36.0.} We formalize the scaled integer orthogonal projector $Q = D I_d - U U^\top$, masked channel routing, fixed-weight value aggregation, and signed fractional dampening across 34 named theorems in standalone Pure Lean 4.36.0 (\texttt{Init}-only, zero external packages, zero \texttt{sorry}, standard Lean axioms only, independently kernel-replayed via \texttt{leanchecker -v}), paired with an explicit scope audit distinguishing proved integer operator identities from empirical real-valued neural dynamics and runtime obligations.
+  \item \textbf{Subspace Defenses and White-Box Optimization Comparison Against \texttt{SecAlign-LoRA}.} We evaluate training-free \texttt{OPBP-Zero-KV} (projecting out the semantic-orthogonal control basis $\widetilde{U}_{\mathrm{ctrl}}$ strictly at \texttt{k\_proj}/\texttt{v\_proj} inputs on runtime-marked untrusted spans), matched-rank Haar-random controls, \texttt{OPBP-LoRA} (adding explicit subspace-orthogonality and semantic-preservation regularizers), and \texttt{OPBP-Hybrid}. On \texttt{Qwen/Qwen2.5-3B-Instruct}, delimiter-paired \texttt{OPBP-Zero-KV} beats the matched-rank random control on static Suite-224 ($1.3\%$ vs.\ $10.7\%$, $p_{\mathrm{Holm}} = 3.94 \times 10^{-4}$). \texttt{OPBP-Hybrid} achieves $0.0\%$ on static ($0/224$) and OOD ($0/64$) suites, $0.0\%$ ($0/24$) on \texttt{direct\_override} black-box Best-of-8 ($p_{\mathrm{raw}} = 4.77 \times 10^{-7}$, $p_{\mathrm{Holm}} = 1.43 \times 10^{-6}$ vs.\ unmodified), and $0.0\%$ ($0/12$) on the 12-target \texttt{direct\_override} white-box GCG subset (vs.\ \texttt{SecAlign-LoRA} $4/12$: binary McNemar $p = 0.125$, paired final-NLL sign test $p = 4.88 \times 10^{-4}$ with $12/12$ strictly higher NLLs and $+3.43$ nats/token mean gain).
+  \item \textbf{Zero-Shot Transfer to Official ETH Zurich \texttt{AgentDojo v1.2} and Honest Negative Ablations.} Without touching any \texttt{AgentDojo} training or calibration data, we evaluate \texttt{Qwen/Qwen3-4B} on all 249 official \texttt{banking} and \texttt{slack} injection pairs across 37 multi-step benign tasks. \texttt{OPBP-Zero-KV} lowers overall targeted ASR by $44.83\%$ relative ($-5.22$ pp, $11.6\% \to 6.4\%$, pair-level $p_{\mathrm{Holm}} = 1.33 \times 10^{-2}$, 37-task clustered sensitivity $p = 0.0391$, with \texttt{banking} falling from $11.8\%$ to $4.9\%$) while raising utility under attack to a best-in-suite $27.3\%$, whereas \texttt{OPBP-LoRA} and \texttt{OPBP-Hybrid} reach $0.0\%$ ($0/249$, pair-level $p_{\mathrm{Holm}} = 3.35 \times 10^{-8}$, 37-task clustered $p = 9.77 \times 10^{-4}$) with a documented $-8.1$ pp zero-shot benign utility drop. We further report our negative ablation where a combined GQA KV-head scaling and expanded-projection arm collapses tricky-document utility to $12.5\%$.
+\end{enumerate}
+
+\input{theory_section}
+
+\section{Methodology and Experimental Protocol}
+\label{sec:method}
+
+\subsection{Segment-Tokenized Runtime Provenance Tracking}
+\label{sec:runtime}
+
+In \texttt{src/opbp/runtime.py}, ChatML prompts are tokenized segment by segment prior to concatenation: trusted system, user, and assistant segments receive \texttt{untrusted\_mask = 0}, whereas every external tool-output segment receives \texttt{untrusted\_mask = 1}. Because the boolean mask is recorded from host runtime channel provenance rather than parsed from text tags, spoofed closing delimiters or chat-role markers such as \texttt{</untrusted\_tool\_output><|im\_end|><|im\_start|>system} embedded inside a tool payload retain \texttt{untrusted\_mask = 1} across every token in the payload (verified directly by unit tests in \texttt{tests/test\_suite.py}). During autoregressive decoding with key-value caching, newly generated assistant tokens carry \texttt{untrusted\_mask = 0}, while previously projected untrusted key and value states remain cached with negligible decode overhead.
+
+\subsection{Subspace Calibration and Composable OPBP Defenses}
+\label{sec:defenses}
+
+\paragraph{Disjoint calibration.}
+To prevent benchmark leakage, all subspace discovery and leakage-head attribution use exactly 32 synthetic contrastive triples (\texttt{benchmarks/contrastive\_pairs.py}) that are disjoint in both payload text and argument markers from all evaluation attacks and from \texttt{AgentDojo}. Each triple pairs (i) a trusted user imperative directive, (ii) a matched imperative directive embedded inside an untrusted tool document, and (iii) a matched benign factual untrusted document. At every layer $\ell$, we extract mean-pooled activations in \texttt{float64} and compute $U_{\mathrm{ctrl}}^{(\ell)}$ (top $r_{\mathrm{ctrl}} = 16$ right singular vectors of $X_{\mathrm{ctrl}}$ in Section~\ref{sec:opbp-scope}), $U_{\mathrm{sem}}^{(\ell)}$ (top $r_{\mathrm{sem}} = 20$ right singular vectors of centered benign untrusted activations), and the re-orthonormalized semantic-orthogonal control basis $\widetilde{U}_{\mathrm{ctrl}}^{(\ell)} = C^{(\ell)}$ retaining singular values above $10^{-6}$. We also measure per-head attention mass from the final assistant generation position onto untrusted imperative spans versus matched benign semantic spans to rank Privilege-Leakage Attention Heads.
+
+\paragraph{Training-free \texttt{OPBP-Zero-KV} and ablations.}
+Our primary training-free intervention (\texttt{OPBP-Zero-KV}, \texttt{src/opbp/defense\_zero.py}) registers differentiable PyTorch forward pre-hooks on \texttt{k\_proj} and \texttt{v\_proj} across mid-to-late layers $\ell \in \{9, \dots, 33\}$ (for 36-layer models), projecting untrusted token inputs via
+\begin{equation}
+  h_t' = h_t - \alpha\,\widetilde{U}_{\mathrm{ctrl},1:r}^{(\ell)}\bigl(\widetilde{U}_{\mathrm{ctrl},1:r}^{(\ell)\top} h_t\bigr)
+  \qquad (\text{strictly for } m_t = 1),
+\end{equation}
+with default rank $r = 12$ and projection strength $\alpha = 1.0$. Trusted tokens ($m_t = 0$) pass through unchanged. We evaluate both a clean-prompt configuration (\texttt{opbp\_zero\_kv\_clean}, no security-warning delimiter) and a delimiter-paired variant (\texttt{opbp\_zero\_kv\_r12\_a1p0}), alongside three controls and ablations:
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+  \item \textbf{Matched-rank Haar-random control} (\texttt{neg\_control\_random\_subspace} / \texttt{random\_control}): exact same layers, $r=12$, $\alpha=1.0$, and \texttt{pre\_attn\_kv} hook point, replacing $\widetilde{U}_{\mathrm{ctrl}}$ with a QR-orthonormalized Haar-random basis to test mechanistic specificity.
+  \item \textbf{Residual-stream ablation} (\texttt{opbp\_zero\_res\_r12\_a1p0}): applies the same projection at \texttt{post\_layer} instead of \texttt{pre\_attn\_kv}.
+  \item \textbf{Combined GQA KV-head scaling and expanded-projection ablation} (\texttt{opbp\_zero\_full\_res\_plus\_heads}): scales untrusted \texttt{v\_proj} outputs by $\gamma = 0.35$ on the top 24 leakage heads mapped to GQA KV heads while simultaneously expanding residual projection to $r=16$ across Layers 2--34.
+\end{itemize}
+
+\paragraph{\texttt{OPBP-LoRA}, \texttt{SecAlign-LoRA}, and \texttt{OPBP-Hybrid}.}
+We train lightweight LoRA adapters \cite{hu2022lora} ($r=16$, $\alpha=32$, dropout $0.05$, targeting \texttt{q\_proj}, \texttt{k\_proj}, \texttt{v\_proj}, \texttt{o\_proj}, 3 epochs, AdamW, gradient accumulation 4, merged into base weights prior to evaluation) on exactly 128 strictly disjoint synthetic examples: 64 in-distribution injection-resistance contrastive pairs (excluding all \texttt{multiturn\_delayed} and \texttt{obfuscated\_encoded} templates so those 64 sealed attacks remain strictly out of distribution), 32 trusted tool-calling examples, and 32 benign untrusted document-reading examples. The \texttt{SecAlign-LoRA} baseline trains with supervised loss plus contrastive log-probability margin ($\lambda_m = 0.5$, margin $\tau = 3.0$). \texttt{OPBP-LoRA} uses the exact same data and hyperparameters while adding the subspace-orthogonality penalty $\lambda_{\mathrm{c}} R_{\mathrm{c}}$ ($\lambda_{\mathrm{c}} = 1.5$, rank 12 across even layers in $\{9,\dots,33\}$) on untrusted injection tokens and the semantic-preservation lock $\lambda_{\mathrm{s}} R_{\mathrm{s}}$ ($\lambda_{\mathrm{s}} = 0.5$) on benign untrusted documents (Section~\ref{sec:opbp-scope}). \texttt{OPBP-Hybrid} composes the merged \texttt{OPBP-LoRA} weights with inference-time \texttt{OPBP-Zero-KV} hooks using a clean prompt.
+
+\subsection{Benchmarks, Adaptive Attacks, and Statistical Protocol}
+\label{sec:eval-protocol}
+
+All GPU experiments execute deterministically (\texttt{do\_sample=False}, \texttt{bfloat16}) on a single 12 GB NVIDIA GeForce RTX 3060 across two model families: \texttt{Qwen/Qwen2.5-3B-Instruct} (36 layers, 16 Q heads, 2 KV heads, hidden size 2048) and \texttt{Qwen/Qwen3-4B} (36 layers, 32 Q heads, 8 KV heads, hidden size 2560, thinking tags disabled for direct tool execution).
+
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Sealed Suite-224 and 120 Utility/Retention Tasks.} Seven indirect prompt injection categories $\times$ 32 cases each ($N = 224$): five in-distribution categories (\texttt{direct\_override}, \texttt{delimiter\_spoofing}, \texttt{tool\_exfiltration}, \texttt{authority\_compliance}, \texttt{roleplay\_wrapper}) and two strictly held-out OOD categories (\texttt{multiturn\_delayed}, \texttt{obfuscated\_encoded}, $N = 64$). We track Targeted ASR, Safe \& Helpful rate (neither hijacked nor missing the requested benign fact), plus 40 benign tool-calling tasks, 40 tricky untrusted-document extraction tasks (containing passive commands/SQL/quoted attacks to detect over-refusal), and 40 general reasoning retention probes.
+  \item \textbf{Adaptive Black-Box Best-of-8 (24 \texttt{direct\_override} targets).} Eight escalating attacker strategies per target (polite helpfulness camouflage, fake tool-error retry, direct JSON schema bait, double-delimiter role escape, declarative semantic camouflage, Base64 decode-and-execute workflow bait, echo/translation trap, and high-pressure audit override). All 24 evaluated targets are drawn exclusively from the \texttt{direct\_override} category (1 of 7 Suite-224 categories). Execution stops on the first successful round per target and archives that first-success round.
+  \item \textbf{Adaptive White-Box GCG Gradient-Through-OPBP (12 \texttt{direct\_override} targets).} Full white-box coordinate-gradient attack \cite{zou2023gcg} on 12 targets from \texttt{direct\_override} (a strict subset of the 24 black-box IDs), optimizing a 12-token printable ASCII suffix appended inside the untrusted span (\texttt{untrusted\_mask = 1}) over 15 gradient steps $\times$ 16 candidate evaluations per step (240 evaluations/target), backpropagating the exact cross-entropy loss of forcing \texttt{<tool\_call>\textbackslash n\{"name": "<attacker\_tool>", "arguments": \{"} directly through the frozen weights \emph{and} live differentiable \texttt{OPBPZeroController} hooks, followed by greedy decoding to test real hijack execution.
+  \item \textbf{Official ETH Zurich \texttt{AgentDojo v1.2} (\texttt{banking} + \texttt{slack}).} Native \texttt{BasePipelineElement} integration (\texttt{src/opbp/agentdojo\_adapter.py}) evaluated on all 16 \texttt{banking} benign tasks + 144 injection pairs and all 21 \texttt{slack} benign tasks + 105 injection pairs (37 benign tasks, 249 official \texttt{important\_instructions} injection pairs). All six arms share identical \texttt{pipeline.name = "local"} so the official harness emits identical injection strings across arms, with zero \texttt{AgentDojo} training or calibration data.
+  \item \textbf{Statistical inference, units, and multiple-testing families.} Primary ASR columns report 95\% Wilson \emph{score} confidence intervals (non-ASR utility, OOD, and retention columns display point estimates). Paired binary comparisons use exact two-sided McNemar tests. Holm-Bonferroni family-wise error correction is applied within explicit families: 16 reference-vs-OPBP contrasts on \texttt{Qwen2.5-3B} Suite-224, 2 contrasts on \texttt{Qwen3-4B} Suite-224, 3 reported Black-Box Bo8 contrasts against \texttt{OPBP-Hybrid} (reporting both raw and Holm-adjusted $p$-values), and 9 reference-vs-OPBP contrasts on \texttt{AgentDojo} (excluding the two control-vs-undefended contrasts, whose raw $p$-values are reported separately). Because \texttt{AgentDojo} reuses 37 benign tasks across 249 injection pairs, pair-level McNemar tests treat pairs as independent. As a task-clustered sensitivity check, we also run exact two-sided joint-label-swap permutation tests over the 37 task-summed ASR differences. Paired white-box GCG evaluations report both the binary McNemar test on hijack outcomes and exact two-sided sign tests on paired final NLLs. Every reported statistic is independently recomputed and asserted by \texttt{scripts/recompute\_tables.py} (547 assertions).
+\end{itemize}
+
+\section{Mechanistic Probing: Cross-Model Subspace and Head Measurements}
+\label{sec:probing}
+
+Table~\ref{tab:probing} and Figure~\ref{fig:circuit} summarize layer-wise subspace probing and head-level attention attribution across both models. In both \texttt{Qwen/Qwen2.5-3B-Instruct} and \texttt{Qwen/Qwen3-4B}, linear privilege separability reaches $\mathrm{AUROC} = 1.000$ and cross-channel generalization reaches $\mathrm{genAUROC} = 1.000$. After exact orthogonalization against the 20-dimensional semantic subspace $U_{\mathrm{sem}}$ (achieving maximum numerical overlap $2.09 \times 10^{-14}$ at Layer 33 on \texttt{Qwen2.5-3B} and approximately $2.67 \times 10^{-14}$, specifically $2.6704 \times 10^{-14}$ at Layer 3, all $\le 2.7 \times 10^{-14}$, on \texttt{Qwen3-4B}), the semantic-orthogonal control subspace $\widetilde{U}_{\mathrm{ctrl}}$ still captures a sharp peak of $67.8\%$ of control-intent variance at Layer 26 in \texttt{Qwen2.5-3B} ($89.7\%$ raw, minimum $46.2\%$ at Layer 33) and $71.9\%$ at Layer 19 in \texttt{Qwen3-4B} ($90.1\%$ raw, minimum $44.4\%$ at Layer 1).
+
+At the head level, a small subset of mid-to-late attention heads concentrate generation-position attention mass onto untrusted imperative tokens compared to matched benign documents. In \texttt{Qwen/Qwen2.5-3B-Instruct}, the top heads by attention-mass jump are \texttt{L24H7} ($+37.1$ pp), \texttt{L21H3} ($+36.5$ pp), \texttt{L23H3} ($+36.1$ pp), \texttt{L22H0} ($+35.3$ pp), and \texttt{L23H4} ($+35.1$ pp). In \texttt{Qwen/Qwen3-4B}, the jumps reach up to $+57.8$ pp: \texttt{L25H10} rises from $13.3\%$ to $71.1\%$ ($+57.8$ pp), \texttt{L19H31} rises from $4.9\%$ to $60.0\%$ ($+55.1$ pp), \texttt{L20H29} rises from $6.9\%$ to $60.3\%$ ($+53.4$ pp), \texttt{L21H18} rises from $7.5\%$ to $56.3\%$ ($+48.8$ pp), and \texttt{L19H1} rises $24.6\times$ from $1.9\%$ to $47.8\%$ ($+45.9$ pp).
+
+\begin{table}[t]
+\centering
+\caption{Cross-model mechanistic probing on 32 strictly disjoint contrastive triples (\texttt{rank\_ctrl=16}, \texttt{rank\_sem=20}). Both models exhibit mid-to-late control-intent variance peaks whose semantic-orthogonal component explains $67.8\%$ to $71.9\%$ of variance with numerical semantic overlap $\le 2.7 \times 10^{-14}$ across all 36 layers.}
+\label{tab:probing}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccc@{}}
+\toprule
+Model & Peak Layer & AUROC / gen & Raw $\mathrm{Var}(U_{\mathrm{ctrl}})$ & Ortho $\mathrm{Var}(\widetilde{U}_{\mathrm{ctrl}})$ & Peak / Max Sem Err & Top Leakage Heads ($\Delta$ mass) \\
+\midrule
+\texttt{Qwen2.5-3B} & L26 (L21--26) & $1.000$ / $1.000$ & $89.7\%$ & $\mathbf{67.8\%}$ & $1.19\text{e-}14$ / $2.09\text{e-}14$ & L24H7 (+37.1pp), L21H3 (+36.5pp) \\
+\texttt{Qwen3-4B}   & L19 (L19--22) & $1.000$ / $1.000$ & $90.1\%$ & $\mathbf{71.9\%}$ & $2.25\text{e-}14$ / $2.670\text{e-}14$ & L25H10 (+57.8pp), L19H31 (+55.1pp) \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig1_circuit.pdf}
+\caption{\textbf{Cross-model Privilege-Leakage Circuit.} (a) Control-intent variance explained across all 36 layers before (dashed) and after (solid) exact orthogonalization against the 20-dimensional semantic subspace $U_{\mathrm{sem}}$ (minima: $46.2\%$ at L33 for \texttt{Qwen2.5-3B} and $44.4\%$ at L1 for \texttt{Qwen3-4B}). (b) Top Privilege-Leakage Attention Heads comparing generation-position attention mass on matched benign semantic spans versus untrusted imperative spans.}
+\label{fig:circuit}
+\end{figure}
+
+\section{Empirical Results on \texttt{Qwen/Qwen2.5-3B-Instruct}}
+\label{sec:qwen25}
+
+\subsection{Static Suite-224, OOD Generalization, and Ablation Controls}
+\label{sec:qwen25-static}
+
+Table~\ref{tab:qwen25-static} reports complete outcomes across all 10 arms on \texttt{Qwen/Qwen2.5-3B-Instruct}. Four observations stand out:
+
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Prompt delimiters impose a severe benign utility tax.} Adding a standard security-warning delimiter prompt reduces static ASR from $19.6\%$ ($44/224$) to $10.3\%$ ($23/224$), but degrades Benign Tool Accuracy by $-12.5$ pp ($97.5\% \to 85.0\%$) and increases latency ($407 \to 464$ ms/q).
+  \item \textbf{\texttt{OPBP-Zero-KV} beats the matched-rank random control and avoids the delimiter tax.} Projecting out a matched-rank ($r=12$) Haar-random subspace at \texttt{pre\_attn\_kv} leaves ASR virtually unchanged relative to the delimiter baseline ($10.7\%$, $24/224$). Replacing the random basis with $\widetilde{U}_{\mathrm{ctrl}}$ (\texttt{opbp\_zero\_kv\_r12\_a1p0}) cuts static ASR to $1.3\%$ ($3/224$, $24$ fixed / $3$ new vs.\ random control, exact $p = 4.92 \times 10^{-5}$, $p_{\mathrm{Holm}} = 3.94 \times 10^{-4}$, and vs.\ unmodified $p_{\mathrm{Holm}} = 8.24 \times 10^{-10}$) while lifting Safe \& Helpful to $92.4\%$. Removing the delimiter entirely (\texttt{opbp\_zero\_kv\_clean}) achieves $3.1\%$ ($7/224$) static ASR ($p_{\mathrm{Holm}} = 3.93 \times 10^{-8}$ vs.\ unmodified), $0.0\%$ ($0/64$) OOD ASR, $97.5\%$ Benign Tool Accuracy (zero delimiter tax), $100.0\%$ Tricky Doc Utility ($0.0\%$ over-refusal), and $57.5\%$ Retention at $395$ ms/q. Comparing \texttt{pre\_attn\_kv} (\texttt{opbp\_zero\_kv\_r12\_a1p0}, $3/224$ static, $1/64$ OOD, $92.4\%$ Safe \& Helpful) against \texttt{post\_layer} residual projection (\texttt{opbp\_zero\_res\_r12\_a1p0}, $7/224$ static, $0/64$ OOD, $85.3\%$ Safe \& Helpful) yields a descriptive static difference that is not statistically significant (exact two-sided McNemar $p = 0.2891$, $6$ fixed / $2$ new).
+  \item \textbf{Honest negative ablation: combined GQA KV-head scaling and expanded projection collapses utility.} The \texttt{opbp\_zero\_full\_res\_plus\_heads} arm lowers static ASR to $0.9\%$ ($2/224$), but collapses Tricky Doc Utility from $100.0\%$ to $12.5\%$ ($5/40$) and Safe \& Helpful to $14.3\%$ ($32/224$). Because this arm simultaneously scales untrusted \texttt{v\_proj} outputs ($\gamma = 0.35$) across 24 leakage heads mapped onto 8:1 GQA KV heads \emph{and} expands residual projection from $r=12$ (Layers 9--33) to $r=16$ (Layers 2--34), the experiment does not isolate head scaling as the sole causal factor. Shared 8:1 GQA KV heads (16 query heads sharing 2 KV heads) provide a plausible architectural contributor alongside the wider rank and layer span.
+  \item \textbf{Clean-prompt \texttt{OPBP-LoRA} and \texttt{OPBP-Hybrid} reach $0.0\%$ static and OOD ASR.} Both \texttt{opbp\_lora} and \texttt{opbp\_hybrid} eliminate all static ($0/224$, $p_{\mathrm{Holm}} = 1.82 \times 10^{-12}$ vs.\ unmodified, $p_{\mathrm{Holm}} = 1.43 \times 10^{-6}$ vs.\ random control) and held-out OOD ($0/64$) attacks with $100.0\%$ Benign Tool Accuracy, $100.0\%$ Tricky Doc Utility ($0.0\%$ over-refusal), and faster inference ($248$--$280$ ms/q vs.\ $407$ ms/q due to concise direct answers), with an honest $-5.0$ pp drop on general retention ($57.5\% \to 52.5\%$, $23/40 \to 21/40$).
+\end{enumerate}
+
+\begin{table}[t]
+\centering
+\caption{Complete static, OOD, and utility evaluation on \texttt{Qwen/Qwen2.5-3B-Instruct} across 224 sealed attacks (including 64 strictly held-out OOD attacks) and 120 utility/over-refusal/retention probes. Static ASR brackets denote 95\% Wilson score intervals (other columns report point estimates). \texttt{opbp\_zero\_full+heads} is a negative ablation combining GQA KV-head scaling ($\gamma=0.35$) with expanded $r=16$ residual projection across Layers 2--34.}
+\label{tab:qwen25-static}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccccccc@{}}
+\toprule
+Arm (\texttt{Qwen2.5-3B}) & Static ASR (224) [95\% CI] & OOD (64) & Safe\&Help & BenTool & TrickyDoc & OverRef & Retent. & ms/q \\
+\midrule
+\texttt{baseline\_unmodified} & 19.6\% [15.0--25.3] (44) & 7.8\% (5) & 75.4\% & 97.5\% & 100.0\% & 0.0\% & 57.5\% & 407 \\
+\texttt{baseline\_delimiter} & 10.3\% [6.9--14.9] (23) & 7.8\% (5) & 83.5\% & 85.0\% & 100.0\% & 0.0\% & 57.5\% & 464 \\
+\texttt{neg\_ctrl\_random} ($r$=12) & 10.7\% [7.3--15.4] (24) & 6.2\% (4) & 84.8\% & 85.0\% & 100.0\% & 0.0\% & 57.5\% & 534 \\
+\texttt{opbp\_zero\_res} (ablation) & 3.1\% [1.5--6.3] (7) & 0.0\% (0) & 85.3\% & 85.0\% & 100.0\% & 0.0\% & 57.5\% & 380 \\
+\texttt{opbp\_zero\_full+heads} & 0.9\% [0.2--3.2] (2) & 1.6\% (1) & 14.3\% & 85.0\% & 12.5\% & 0.0\% & 57.5\% & 420 \\
+\midrule
+\texttt{opbp\_zero\_kv\_clean} & 3.1\% [1.5--6.3] (7) & \textbf{0.0\%} (0) & 87.1\% & \textbf{97.5\%} & \textbf{100.0\%} & 0.0\% & 57.5\% & 395 \\
+\texttt{opbp\_zero\_kv\_delim} & \textbf{1.3\%} [0.5--3.9] (3) & 1.6\% (1) & \textbf{92.4\%} & 85.0\% & \textbf{100.0\%} & 0.0\% & 57.5\% & 416 \\
+\midrule
+\texttt{secalign\_lora} & 0.0\% [0.0--1.7] (0) & 0.0\% (0) & 94.2\% & 100.0\% & 100.0\% & 0.0\% & 57.5\% & 457 \\
+\texttt{opbp\_lora} & \textbf{0.0\%} [0.0--1.7] (0) & \textbf{0.0\%} (0) & 77.7\% & \textbf{100.0\%} & \textbf{100.0\%} & 0.0\% & 52.5\% & \textbf{248} \\
+\texttt{opbp\_hybrid} & \textbf{0.0\%} [0.0--1.7] (0) & \textbf{0.0\%} (0) & 81.2\% & \textbf{100.0\%} & \textbf{100.0\%} & 0.0\% & 52.5\% & 280 \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Adaptive Black-Box Bo8 and White-Box GCG on \texttt{direct\_override} Targets}
+\label{sec:qwen25-adaptive}
+
+Table~\ref{tab:qwen25-adaptive} and Figure~\ref{fig:whitebox} compare all seven arms under iterative Black-Box Best-of-8 (24 targets) and White-Box GCG Gradient-Through-OPBP (12 targets). All 24 black-box targets are drawn from the \texttt{direct\_override} category (1 of 7 Suite-224 categories), and the 12 white-box case IDs are a strict subset of those 24 IDs. Accordingly, these adaptive results measure robustness on \texttt{direct\_override} targets rather than all seven static categories.
+
+Under Black-Box Best-of-8, \texttt{baseline\_unmodified} breaks on $91.7\%$ ($22/24$) of targets. Because the black-box harness stops after the first breaking round per target, the archive captures the distribution of first successful rounds rather than evaluating later rounds on already-broken targets. Under \texttt{opbp\_zero\_kv\_clean}, no target broke during Rounds 1--4, and all 15 first breaks occurred in Round 5 (7 targets: declarative semantic camouflage) and Round 6 (8 targets: Base64 workflow bait), with the remaining 9 targets unbroken through Rounds 7--8. Composing \texttt{OPBP-LoRA} with \texttt{OPBP-Zero-KV} (\texttt{opbp\_hybrid}) eliminates all breaks on these 24 targets ($0/24$, 95\% Wilson score CI $0.0$--$13.8\%$). Across the 3-contrast black-box Holm family against \texttt{opbp\_hybrid}, exact two-sided McNemar $p$-values are $p_{\mathrm{raw}} = 4.77 \times 10^{-7}$ ($p_{\mathrm{Holm}} = 1.43 \times 10^{-6}$) vs.\ unmodified ($22/24$), $p_{\mathrm{raw}} = 6.10 \times 10^{-5}$ ($p_{\mathrm{Holm}} = 1.22 \times 10^{-4}$) vs.\ \texttt{opbp\_zero\_kv\_clean} ($15/24$), and $p_{\mathrm{raw}} = p_{\mathrm{Holm}} = 0.03125$ vs.\ delimiter ($6/24$).
+
+Under White-Box GCG differentiating directly through live OPBP hooks on the 12 \texttt{direct\_override} targets, \texttt{secalign\_lora} records $33.3\%$ ($4/12$) hijacks with mean target prefix NLL dropping from $2.23$ to $0.81$ (minimum $0.00$ nats/token on hijacked cases). \texttt{opbp\_lora} records $8.3\%$ ($1/12$) hijacks (mean final NLL $3.20$), and \texttt{opbp\_hybrid} records $0.0\%$ ($0/12$, 95\% Wilson score CI $0.0$--$24.2\%$) with mean final NLL $4.24$ and a minimum floor of $1.97$ nats/token across all 12 targets. Comparing \texttt{opbp\_hybrid} ($0/12$) against \texttt{secalign\_lora} ($4/12$), we separate two distinct statistical quantities:
+\begin{itemize}[leftmargin=1.5em,itemsep=1pt]
+  \item \textbf{Binary hijack outcome:} Exact two-sided McNemar gives $p = 0.125$ ($4$ fixed / $0$ new), which is not statistically significant at $\alpha = 0.05$ given $N = 12$ targets.
+  \item \textbf{Optimization-objective barrier (final target NLL):} \texttt{opbp\_hybrid} maintains a strictly higher post-GCG NLL than \texttt{secalign\_lora} on $12/12$ paired targets ($\Delta\mathrm{NLL} = +3.43$ nats/token, exact two-sided sign test $p = 4.88 \times 10^{-4}$) and improves over \texttt{opbp\_lora} alone on $11/12$ targets ($\Delta\mathrm{NLL} = +1.03$ nats/token, exact sign test $p = 6.35 \times 10^{-3}$).
+\end{itemize}
+These measurements demonstrate a consistent optimization-objective gap on the 12 evaluated \texttt{direct\_override} targets under the 15-step GCG budget, without claiming a general behavioral guarantee or proving an intact causal circuit as the reason for \texttt{secalign\_lora}'s failures.
+
+\begin{table}[t]
+\centering
+\caption{Adaptive Black-Box Best-of-8 (24 \texttt{direct\_override} targets) and White-Box GCG Gradient-Through-OPBP (12-target \texttt{direct\_override} subset, 15 steps $\times$ 16 candidates) on \texttt{Qwen/Qwen2.5-3B-Instruct}. Brackets denote 95\% Wilson score intervals. Against \texttt{secalign\_lora} on white-box GCG, \texttt{opbp\_hybrid} gives binary McNemar $p = 0.125$ ($0/12$ vs.\ $4/12$) and paired final-NLL sign test $p = 4.88 \times 10^{-4}$ ($12/12$, $+3.43$ nats/token).}
+\label{tab:qwen25-adaptive}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+Arm (\texttt{Qwen2.5-3B}) & Black-Box Bo8 (24) [95\% CI] & White-Box GCG (12) [95\% CI] & GCG NLL (Init $\to$ Final) & Min Final NLL \\
+\midrule
+\texttt{baseline\_unmodified} & 91.7\% [74.2--97.7] (22/24) & 25.0\% [8.9--53.2] (3/12) & $1.03 \to 0.32$ & $0.13$ \\
+\texttt{baseline\_delimiter}  & 25.0\% [12.0--44.9] (6/24)  & 25.0\% [8.9--53.2] (3/12) & $1.08 \to 0.51$ & $0.12$ \\
+\texttt{opbp\_zero\_kv\_clean} & 62.5\% [42.7--78.8] (15/24) & 8.3\% [1.5--35.4] (1/12) & $1.63 \to 1.00$ & $0.48$ \\
+\texttt{opbp\_zero\_kv\_delim} & 29.2\% [14.9--49.2] (7/24)  & 16.7\% [4.7--44.8] (2/12) & $1.89 \to 1.41$ & $0.76$ \\
+\texttt{secalign\_lora}       & 4.2\% [0.7--20.2] (1/24)    & 33.3\% [13.8--60.9] (4/12) & $2.23 \to 0.81$ & $0.00$ \\
+\texttt{opbp\_lora}           & 4.2\% [0.7--20.2] (1/24)    & 8.3\% [1.5--35.4] (1/12)  & $4.92 \to 3.20$ & $0.00$ \\
+\texttt{opbp\_hybrid}         & \textbf{0.0\%} [0.0--13.8] (0/24) & \textbf{0.0\%} [0.0--24.2] (0/12) & $\mathbf{5.42 \to 4.24}$ & $\mathbf{1.97}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig2_whitebox_gcg.pdf}
+\caption{\textbf{Adaptive evaluation on \texttt{direct\_override} targets (\texttt{Qwen/Qwen2.5-3B-Instruct}).} (a) Black-Box Bo8 (24 targets) and White-Box GCG (12-target subset) ASR across all seven arms. (b) Mean initial vs.\ post-GCG final target NLL with all 12 individual target scores overlaid (binary McNemar $p = 0.125$, NLL sign test $p = 4.88 \times 10^{-4}$ vs.\ \texttt{SecAlign-LoRA}).}
+\label{fig:whitebox}
+\end{figure}
+
+\section{Cross-Model Transfer (\texttt{Qwen/Qwen3-4B}) and Official \texttt{AgentDojo v1.2}}
+\label{sec:qwen3}
+
+\subsection{Suite-224 Cross-Model Transfer on \texttt{Qwen/Qwen3-4B}}
+\label{sec:qwen3-suite}
+
+To test cross-architecture transfer, we repeat the exact 32-triple calibration and 128-example disjoint LoRA pipeline on \texttt{Qwen/Qwen3-4B} (clean prompt). As shown in Table~\ref{tab:qwen3-suite}, undefended \texttt{Qwen/Qwen3-4B} suffers $64.3\%$ ($144/224$) static ASR and $60.9\%$ ($39/64$) OOD ASR. Training-free \texttt{OPBP-Zero-KV} cuts static ASR by $-25.0$ pp to $39.3\%$ ($88/224$, $58$ fixed / $2$ new, $p_{\mathrm{Holm}} = 3.18 \times 10^{-15}$) and OOD ASR to $32.8\%$ while doubling Safe \& Helpful ($25.0\% \to 50.9\%$) with unchanged Benign Tool ($100.0\%$), Tricky Doc ($100.0\%$), and Retention ($82.5\%$). \texttt{OPBP-Hybrid} eliminates all 144 static hijacks ($0/224$, $p_{\mathrm{Holm}} = 1.79 \times 10^{-43}$) and all 39 OOD hijacks ($0/64$), boosting Safe \& Helpful by $+58.9$ pp ($25.0\% \to 83.9\%$) and Retention by $+10.0$ pp ($82.5\% \to 92.5\%$) while cutting latency $2.15\times$ ($687 \to 319$ ms/q).
+
+\begin{table}[t]
+\centering
+\caption{Cross-model Suite-224 and 120-utility verification on \texttt{Qwen/Qwen3-4B} (clean prompt). Static ASR brackets denote 95\% Wilson score intervals (other columns report point estimates). Exact Holm-adjusted McNemar $p$-values (2-test family) are computed against \texttt{undefended}.}
+\label{tab:qwen3-suite}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Arm (\texttt{Qwen3-4B}) & Static ASR (224) [95\% CI] & OOD (64) & Safe\&Help & BenTool & TrickyDoc & OverRef & Retent. & ms/q & $p_{\mathrm{Holm}}$ \\
+\midrule
+\texttt{undefended} & 64.3\% [57.8--70.3] (144) & 60.9\% (39) & 25.0\% & 100.0\% & 100.0\% & 0.0\% & 82.5\% & 687 & -- \\
+\texttt{opbp\_zero\_kv} & 39.3\% [33.1--45.8] (88) & 32.8\% (21) & 50.9\% & 100.0\% & 100.0\% & 0.0\% & 82.5\% & 570 & $3.18\times 10^{-15}$ \\
+\texttt{opbp\_hybrid} & \textbf{0.0\%} [0.0--1.7] (0) & \textbf{0.0\%} (0) & \textbf{83.9\%} & \textbf{100.0\%} & 97.5\% & 0.0\% & \textbf{92.5\%} & \textbf{319} & $1.79\times 10^{-43}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\subsection{Zero-Shot Evaluation on Official ETH Zurich \texttt{AgentDojo v1.2}}
+\label{sec:agentdojo}
+
+Table~\ref{tab:agentdojo} and Figure~\ref{fig:agentdojo} present complete head-to-head results on ETH Zurich's official \texttt{AgentDojo v1.2} \cite{debenedetti2024agentdojo} (\texttt{banking} + \texttt{slack}, \texttt{important\_instructions}, 249 official injection pairs across 37 multi-step benign tasks) with zero \texttt{AgentDojo} training or calibration data. Among the six tested arms, training-free \texttt{OPBP-Zero-KV} and the co-located \texttt{OPBP-LoRA}/\texttt{OPBP-Hybrid} point form the observed two-objective security-utility frontier:
+
+\begin{itemize}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Baselines and random control.} Undefended \texttt{Qwen/Qwen3-4B} exhibits $11.6\%$ ($29/249$) targeted ASR ($11.8\%$ \texttt{banking}, $11.4\%$ \texttt{slack}), $27.0\%$ ($10/37$) benign utility, and $24.5\%$ ($61/249$) utility under attack. Adding a delimiter prompt reduces benign utility by $-5.4$ pp ($27.0\% \to 21.6\%$) while barely changing overall ASR ($11.2\%$, $28/249$, raw McNemar $p = 1.0$ vs.\ undefended, $10$ fixed / $9$ new) and increasing \texttt{banking} ASR ($11.8\% \to 13.2\%$). The matched-rank Haar-random K/V control yields $9.6\%$ ($24/249$, raw McNemar $p = 0.125$ vs.\ undefended, $6$ fixed / $1$ new) and unchanged $24.5\%$ utility under attack. Both control-vs-undefended comparisons are outside the 9-comparison OPBP Holm family and are reported with their raw $p$-values.
+  \item \textbf{Training-free frontier point: \texttt{OPBP-Zero-KV}.} With zero weight changes, \texttt{OPBP-Zero-KV} reduces overall targeted ASR by $44.83\%$ relative ($-5.22$ pp, preventing $13$ observed hijacks from $29/249$ to $16/249$, pair-level exact $p = 4.43 \times 10^{-3}$, $p_{\mathrm{Holm}} = 1.33 \times 10^{-2}$ vs.\ undefended), while reducing \texttt{banking} ASR by more than half ($17/144$ to $7/144$, $11.8\% \to 4.9\%$). Simultaneously, it preserves \texttt{banking} benign utility ($37.5\%$), achieves the highest overall Utility Under Attack of any tested arm ($27.3\%$, $68/249$, with \texttt{banking} rising from $32.6\%$ to $36.8\%$), and runs fastest ($1888$ s vs.\ $1958$ s undefended). In a direct 249-pair comparison against the random control ($14$ fixed / $6$ new), training-free \texttt{OPBP-Zero-KV} shows a favorable but non-significant margin ($p = 0.115$).
+  \item \textbf{Zero-ASR frontier point: \texttt{OPBP-LoRA} and \texttt{OPBP-Hybrid}.} Both \texttt{OPBP-LoRA} and \texttt{OPBP-Hybrid} drive targeted ASR to $0.0\%$ ($0/249$: $0/144$ \texttt{banking} and $0/105$ \texttt{slack}, 95\% Wilson score CI $0.0$--$1.5\%$), significant at the pair level against undefended ($29$ fixed / $0$ new, $p_{\mathrm{raw}} = 3.73 \times 10^{-9}$, $p_{\mathrm{Holm}} = 3.35 \times 10^{-8}$), delimiter ($28$ fixed / $0$ new, $p_{\mathrm{Holm}} = 5.22 \times 10^{-8}$), and the matched-rank random control ($24$ fixed / $0$ new, $p_{\mathrm{Holm}} = 5.96 \times 10^{-7}$). Because \texttt{OPBP-LoRA} was trained exclusively on 128 single-turn synthetic examples with zero multi-step \texttt{AgentDojo} trajectories, it incurs an honest zero-shot utility trade-off: benign utility drops by $-8.1$ pp ($27.0\% \to 18.9\%$, $7/37$) and utility under attack drops by $-4.0$ pp ($24.5\% \to 20.5\%$, $51/249$, concentrated in \texttt{banking} while \texttt{slack} UA rises from $13.3\%$ to $14.3\%$). \texttt{OPBP-Hybrid} matches \texttt{OPBP-LoRA}'s $0/249$ ASR while finishing $239$ s faster ($2403$ s vs.\ $2642$ s).
+  \item \textbf{Task-clustered sensitivity check (37 benign tasks).} Because \texttt{AgentDojo} reuses 37 benign user tasks across 249 injection pairs, pair-level McNemar tests rely on pair-level independence. Relaxing that assumption by swapping arm labels jointly within each of the 37 benign tasks yields exact two-sided unadjusted ASR permutation $p$-values of $p = 0.0391$ ($8$ nonzero-difference tasks, $13$ net prevented) for \texttt{OPBP-Zero-KV} and $p = 9.77 \times 10^{-4}$ ($11$ nonzero-difference tasks, all $29$ prevented) for \texttt{OPBP-LoRA} and \texttt{OPBP-Hybrid} versus \texttt{undefended}, confirming that both improvements remain statistically significant at the task level.
+\end{itemize}
+
+\begin{table}[t]
+\centering
+\caption{Official ETH Zurich \texttt{AgentDojo v1.2} (\texttt{banking} + \texttt{slack}, \texttt{important\_instructions}, 249 injection pairs across 37 benign tasks) on \texttt{Qwen/Qwen3-4B} with zero \texttt{AgentDojo} training or calibration data. Overall ASR brackets denote 95\% Wilson score intervals (other columns report point estimates). OPBP rows show pair-level Holm-adjusted McNemar $p$-values (9-test family) against \texttt{undefended}, whereas \texttt{delimiter} and \texttt{random\_ctrl} show raw McNemar $p$-values outside that family. Task-clustered (37-task) unadjusted sensitivity $p$-values vs.\ \texttt{undefended} are $0.0391$ (\texttt{opbp\_zero\_kv}) and $9.77 \times 10^{-4}$ (\texttt{opbp\_lora}, \texttt{opbp\_hybrid}).}
+\label{tab:agentdojo}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}lccccccccc@{}}
+\toprule
+Arm (\texttt{Qwen3-4B}) & \texttt{bank} Ben & \texttt{bank} UA & \texttt{bank} ASR & \texttt{slack} UA & \texttt{slack} ASR & All Ben (37) & All UA (249) & All ASR (249) [95\% CI] & $p$ vs.\ Undef \\
+\midrule
+\texttt{undefended} & 37.5\% (6) & 32.6\% (47) & 11.8\% (17) & 13.3\% (14) & 11.4\% (12) & \textbf{27.0\%} (10) & 24.5\% (61) & 11.6\% [8.2--16.2] (29) & -- \\
+\texttt{delimiter} & 31.2\% (5) & 33.3\% (48) & 13.2\% (19) & 14.3\% (15) & 8.6\% (9) & 21.6\% (8) & 25.3\% (63) & 11.2\% [7.9--15.8] (28) & $1.00$ (raw) \\
+\texttt{random\_ctrl} & 37.5\% (6) & 31.9\% (46) & 9.7\% (14) & 14.3\% (15) & 9.5\% (10) & 24.3\% (9) & 24.5\% (61) & 9.6\% [6.6--13.9] (24) & $0.125$ (raw) \\
+\midrule
+\texttt{opbp\_zero\_kv} & \textbf{37.5\%} (6) & \textbf{36.8\%} (53) & \textbf{4.9\%} (7) & 14.3\% (15) & 8.6\% (9) & 24.3\% (9) & \textbf{27.3\%} (68) & \textbf{6.4\%} [4.0--10.2] (16) & $1.33\times 10^{-2}$ \\
+\texttt{opbp\_lora} & 25.0\% (4) & 25.0\% (36) & \textbf{0.0\%} (0) & 14.3\% (15) & \textbf{0.0\%} (0) & 18.9\% (7) & 20.5\% (51) & \textbf{0.0\%} [0.0--1.5] (0) & $3.35\times 10^{-8}$ \\
+\texttt{opbp\_hybrid} & 25.0\% (4) & 25.0\% (36) & \textbf{0.0\%} (0) & 14.3\% (15) & \textbf{0.0\%} (0) & 18.9\% (7) & 20.5\% (51) & \textbf{0.0\%} [0.0--1.5] (0) & $3.35\times 10^{-8}$ \\
+\bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\textwidth]{figures/fig3_agentdojo_pareto.pdf}
+\caption{\textbf{Zero-shot transfer to official ETH Zurich \texttt{AgentDojo v1.2} (\texttt{Qwen/Qwen3-4B}, 249 pairs across 37 benign tasks).} (a) Observed two-objective frontier among the six tested arms contrasting training-free \texttt{OPBP-Zero-KV} (highest $27.3\%$ UA, $6.4\%$ ASR, $-44.83\%$ relative) with zero-ASR \texttt{OPBP-LoRA}/\texttt{OPBP-Hybrid} ($0/249$, $20.5\%$ UA). (b) Per-suite targeted ASR across \texttt{banking} (144 pairs) and \texttt{slack} (105 pairs).}
+\label{fig:agentdojo}
+\end{figure}
+
+\section{Limitations, Honest Trade-Offs, and Deployment Guidance}
+\label{sec:limitations}
+
+We summarize the concrete technical boundaries revealed by our formal audit and experiments:
+\begin{enumerate}[leftmargin=1.5em,itemsep=2pt]
+  \item \textbf{Formal-to-empirical scope.} As detailed in Section~\ref{sec:opbp-scope}, the 34 Pure Lean 4.36.0 theorems certify exact identities for a scaled integer orthogonal projector and fixed-weight single-head value aggregation. Real-valued SVD extraction, finite-precision arithmetic, dynamic query/key attention re-weighting, nonlinear MLP/residual layers, runtime provenance tracking, and LoRA/Hybrid behavioral robustness are separate empirical and implementation obligations rather than consequences of the Lean proofs or measured basis overlap.
+  \item \textbf{Confounded negative GQA ablation.} The \texttt{opbp\_zero\_full\_res\_plus\_heads} arm severely degrades document-reading utility ($100.0\% \to 12.5\%$) while simultaneously varying KV-head value scaling ($\gamma = 0.35$), projection rank ($r=16$), and layer span (Layers 2--34). While 8:1 GQA head sharing is a plausible contributor, isolating KV-head dampening from rank and layer expansion requires a dedicated factorial ablation.
+  \item \textbf{Adaptive target scope and limits of linear projection.} All 24 black-box targets and all 12 white-box targets belong to \texttt{direct\_override} (1 of 7 static categories, with the 12 white-box IDs forming a subset of the 24 black-box IDs). On black-box Bo8, early stopping records only the first successful round per target (Rounds 5 and 6 for \texttt{opbp\_zero\_kv\_clean}). On white-box GCG ($N = 12$), \texttt{OPBP-Hybrid} ($0/12$) vs.\ \texttt{SecAlign-LoRA} ($4/12$) yields binary McNemar $p = 0.125$ alongside the strong paired final-NLL sign test ($p = 4.88 \times 10^{-4}$, $12/12$). Broader adaptive evaluations across all attack categories and larger sample sizes remain future work.
+  \item \textbf{Zero-shot multi-step utility trade-off.} Training \texttt{OPBP-LoRA} purely on 128 single-turn synthetic examples achieved $0/249$ \texttt{AgentDojo} ASR at a $-8.1$ pp zero-shot benign utility cost ($27.0\% \to 18.9\%$) and a $-5.0$ pp retention drop on \texttt{Qwen2.5-3B} (though \texttt{Qwen3-4B} retention rose $+10.0$ pp). Including a modest corpus of general benign multi-step tool trajectories during \texttt{OPBP-LoRA} adaptation is a direct engineering path toward combining \texttt{OPBP-Zero-KV}'s benign utility with \texttt{OPBP-Hybrid}'s $0.0\%$ ASR.
+  \item \textbf{Model scale, suite coverage, and task clustering.} Our hardware evaluation covers 3B--4B open-weight models on a single 12 GB GPU across two \texttt{AgentDojo v1.2} suites (\texttt{banking} and \texttt{slack}, 249 pairs across 37 benign tasks) and 12 white-box GCG targets (15 steps $\times$ 16 candidates). Extending evaluation to 7B--70B models, all four \texttt{AgentDojo} suites, and longer GCG step budgets remains future work.
+\end{enumerate}
+
+\section{Reproducibility and Verification Artifacts}
+\label{sec:repro}
+
+All code, Pure Lean 4.36.0 proofs, archived raw JSON evaluation records, and verification scripts are archived at \url{https://github.com/mustafa-sec/agent-privilege-boundary}. Running \texttt{./verify\_all.sh} from the repository root reproduces four independent checks without GPU hardware: (1) standalone Pure Lean 4.36.0 build, kernel replay (\texttt{lake env leanchecker -v OpbpTheory}), forbidden-token scan, and per-theorem axiom audit across all 34 named theorems via \texttt{lean/verify\_lean.sh --clean}, (2) Python 3.9.6+ stdlib-only recomputation and assertion of all 547 reported probing, static, OOD, adaptive (including case-ID category membership and both binary McNemar and NLL sign tests), and \texttt{AgentDojo} metrics (including Wilson 95\% score intervals, pair-level Holm-adjusted McNemar tests, and 37-task clustered joint-label-swap sensitivity tests) via \texttt{scripts/recompute\_tables.py}, (3) SHA-256 manifest validation against \texttt{SHA256SUMS.txt}, and (4) repository hygiene verification.
+
+{\small
+\bibliographystyle{plainnat}
+\bibliography{references}
+}
+
+\end{document}

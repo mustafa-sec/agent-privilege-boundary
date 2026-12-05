@@ -1,0 +1,360 @@
+% Requires amsmath, amssymb, and url (or hyperref).
+% Manuscript affiliation for Mustafa Ahmed is Independent Researcher.
+\section{Theory}
+\label{sec:opbp-theory}
+
+Orthogonal Privilege Boundary Projection (OPBP) applies a tokenwise linear
+map to activations from untrusted sources. We study which linear readouts
+this map removes or preserves and how a fixed-weight attention value
+aggregation carries those readouts. The setting is a Transformer agent
+\cite{vaswani2017attention} that receives instructions and external
+data through distinct channels, as in work on instruction hierarchies and
+structured queries \cite{wallace2024instructionhierarchy,chen2025struq}.
+AgentDojo provides an evaluation setting for agents that use external data
+\cite{debenedetti2024agentdojo}. The results here concern the operators
+themselves.
+
+\subsection{Notation and formal verification}
+\label{sec:opbp-formal-notation}
+
+Write $[n]=\{i\in\mathbb{N}:i<n\}$. The Lean model represents vectors by
+functions $[d]\to\mathbb{Z}$ and matrices by functions
+$[m]\times[n]\to\mathbb{Z}$. For columns $u_i$ of
+$U\in\mathbb{Z}^{d\times r}$, the \path{OrthBasis} structure supplies a common
+integer scale $D$ and the equation $U^\top U=D I_r$. Define
+\begin{equation}
+\label{eq:opbp-q}
+Q= D I_d-UU^\top,
+\qquad
+Qh=Dh-\sum_{i\in[r]}\langle u_i,h\rangle u_i.
+\end{equation}
+A runtime mask $m_t\in\{0,1\}$ is supplied for each $t\in[T]$. The value
+$m_t=1$ indicates an untrusted token. The scaled masked map is
+\begin{equation}
+\label{eq:opbp-mask}
+\mathcal{M}_b(h)=
+\begin{cases}
+Dh,& b=0,\\
+Qh,& b=1.
+\end{cases}
+\end{equation}
+
+The 34 named theorems below are in the \path{OpbpTheory} namespace. They
+were checked with Lean 4.36.0 \cite{demoura2021lean4} using its core
+library, with no external packages. Kernel replay covers both modules
+and the root import. The transitive axiom sets contain only
+\path{propext}, \path{Classical.choice}, and \path{Quot.sound}.
+The executable \path{lean/verify_lean.sh} reproduces the build, replay,
+source scan, and per-theorem axiom checks.
+
+\subsection{Finite integer algebra}
+\label{sec:opbp-finite-algebra}
+
+The 17 theorems in \path{LinAlg.lean} establish the algebra used by
+the projection proofs. Let $F_k(f)=\sum_{i<k}f(i)$ for
+$f\colon\mathbb{N}\to\mathbb{Z}$ and $S_n(f)=\sum_{i\in[n]}f(i)$ for
+$f\colon[n]\to\mathbb{Z}$. Function addition and scalar multiplication are
+pointwise. The prefix and finite sums satisfy
+\begin{align}
+ f|_{[k]}=g|_{[k]} &\implies F_k(f)=F_k(g),\\
+ (\forall i\in[n],\ f_i=g_i) &\implies S_n(f)=S_n(g),\\
+ F_k(0)&=0,\\
+ S_n(0)&=0,\\
+ F_k(f+g)&=F_k(f)+F_k(g),\\
+ S_n(f+g)&=S_n(f)+S_n(g),\\
+ F_k(cf)&=cF_k(f),\\
+ S_n(cf)&=cS_n(f),\\
+ S_n(fc)&=S_n(f)c .
+\end{align}
+The congruence laws are \path{finSumAux_congr} and \path{finSumZ_congr}.
+The zero laws are \path{finSumAux_zero} and \path{finSumZ_zero}, and the
+addition laws are \path{finSumAux_add} and \path{finSumZ_add}.
+The scalar laws are \path{finSumAux_mul_left} for prefix sums and
+\path{finSumZ_mul_left} and \path{finSumZ_mul_right} for finite sums.
+
+For $A\in\mathbb{Z}^{m\times n}$, $j\in[n]$, and functions on $[n]$,
+the remaining sum laws are
+\begin{align}
+ \sum_{i\in[m]}\sum_{j\in[n]} A_{ij}
+   &=\sum_{j\in[n]}\sum_{i\in[m]} A_{ij},\\
+ (\forall i\ne j,\ f_i=0)&\implies S_n(f)=f_j,\\
+ (\forall i\in[n],\ f_i\le g_i)&\implies S_n(f)\le S_n(g).
+\end{align}
+The corresponding names are \path{finSumZ_swap}, \path{finSumZ_single},
+and \path{finSumZ_le_finSumZ}. The dot-product laws, with matching integer
+vector dimensions and $w\in\mathbb{Z}^m$, $x\in\mathbb{Z}^n$ in the final
+row, are
+\begin{align}
+ \langle u,v\rangle &=\langle v,u\rangle,\\
+ \langle u,v+w\rangle &=\langle u,v\rangle+\langle u,w\rangle,\\
+ \langle u,v-w\rangle &=\langle u,v\rangle-\langle u,w\rangle,\\
+ \langle u,cv\rangle &=c\langle u,v\rangle,\\
+ \langle w,Ax\rangle &=\langle A^\top w,x\rangle .
+\end{align}
+These are \path{dotZ_comm}, \path{dotZ_add_right}, \path{dotZ_sub_right},
+\path{dotZ_scale_right}, and \path{dotZ_matVec_adj}.
+
+\subsection{Projection, kernel, and image}
+\label{sec:opbp-projection}
+
+For any $v,h\in\mathbb{Z}^d$, \path{dotZ_scaledOrthProj} gives the
+bilinear expansion
+\begin{equation}
+\begin{split}
+ \langle v,Qh\rangle
+ &=D\langle v,h\rangle\\
+ &\quad-\sum_{i\in[r]}\langle u_i,h\rangle\langle v,u_i\rangle .
+\end{split}
+\end{equation}
+Together with the Gram equation this yields self-adjointness,
+orthogonality of the output, and scaled idempotence,
+\begin{align}
+ \langle Qv,w\rangle&=\langle v,Qw\rangle,\\
+ U^\top Qv&=0,\\
+ Q(Qv)&=D\,Qv .
+\end{align}
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+Self-adjointness & \path{scaledOrthProj_symmetric} \\
+Output orthogonality & \path{scaledOrthProj_orthogonal} \\
+Scaled idempotence & \path{scaledOrthProj_idempotent}
+\end{tabular}
+\end{center}
+
+For $D>0$, let $\mathcal{K}=\{v\in\mathbb{Z}^d:U^\top v=0\}$.
+The kernel and image statements are
+\begin{align}
+ Qv=0 &\iff Dv\in U\mathbb{Z}^r,\\
+ Qu_i&=0 \quad(i\in[r]),\\
+ Dv\in Q\mathbb{Z}^d &\iff v\in\mathcal{K},\\
+ Qv=Dv &\iff v\in\mathcal{K}.
+\end{align}
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+Kernel criterion & \path{scaledOrthProj_kernel_iff} \\
+Annihilation of columns & \path{scaledOrthProj_col_zero} \\
+Image criterion & \path{scaledOrthProj_image_iff} \\
+Scaled fixed points & \path{scaledOrthProj_eq_scale_iff}
+\end{tabular}
+\end{center}
+The integer kernel statement uses $Dv$ because the integer span can be
+smaller than the kernel.
+For example, with the single column $(2,0)^\top$ the vector
+$(1,0)^\top$ lies in the kernel although it has no integer column
+coefficient. The image statement characterizes which $D$-multiples
+belong to the image.
+
+\subsection{Control readouts and semantic readouts}
+\label{sec:opbp-readouts}
+
+For any $h,\delta\in\mathbb{Z}^d$, any $i\in[r]$, and any
+$c\in\mathbb{Z}^r$, the control-readout equalities are
+\begin{align}
+ \langle u_i,Q(h+\delta)\rangle &=0,\\
+ \langle Uc,Q(h+\delta)\rangle&=0 .
+\end{align}
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+Individual columns & \path{opbp_exact_control_non_interference} \\
+Integer span & \path{opbp_exact_control_span_non_interference}
+\end{tabular}
+\end{center}
+These equalities hold for integer perturbations of any magnitude.
+If $s\in\mathbb{Z}^d$ satisfies
+$U^\top s=0$, then
+\begin{align}
+ Qs&=Ds,\\
+ \langle s,Qh\rangle&=D\langle s,h\rangle .
+\end{align}
+These are \path{opbp_semantic_vector_fixed} and
+\path{opbp_exact_semantic_readout}. Finally,
+\path{opbp_trusted_channel_identity} is the definitional equality
+$\mathcal{M}_0(h)=Dh$ for the branch in \eqref{eq:opbp-mask}.
+
+\subsection{Fixed-weight value aggregation and dampening}
+\label{sec:opbp-value-aggregation}
+
+Let $W_V\in\mathbb{Z}^{d_v\times d}$ be the value matrix and let
+$a_t\in\mathbb{Z}$ be fixed weights. For activations $H=(h_t)_{t\in[T]}$,
+define one head's value aggregation and its perturbed input by
+\begin{align}
+ Y(H)&=\sum_{t\in[T]} a_t W_V\mathcal{M}_{m_t}(h_t),\\
+ h'_t&=
+ \begin{cases}
+ h_t+\delta_t,& m_t=1,\\
+ h_t,&m_t=0.
+ \end{cases}
+\end{align}
+For $w\in\mathbb{Z}^{d_v}$, if $W_V^\top w=Uc$ for some
+$c\in\mathbb{Z}^r$, then \path{opbp_attention_exact_non_interference}
+establishes $\langle w,Y(H')\rangle=\langle w,Y(H)\rangle$.
+The two evaluations share the weights, mask, projector, value matrix,
+probe, and trusted activations. The equality holds for signed
+integer weights and does not require their sum to be one.
+
+The original scalar theorem \path{opbp_dampening_exact_contraction}
+assumes $a_t\ge0$, $\gamma\ge0$, and $e_t\le B$, with all quantities
+integer. For $\mathcal{U}=\{t\in[T]:m_t=1\}$ it states
+\begin{equation}
+ \sum_{t\in\mathcal{U}} a_t\gamma e_t
+ \le \gamma B\sum_{t\in\mathcal{U}} a_t .
+\end{equation}
+This is a one-sided upper bound. The assumptions permit negative
+$e_t$ of arbitrarily large magnitude and values of $\gamma>1$.
+
+For the signed results, set trusted weights to zero to restrict the
+sum to untrusted positions. Define the total weight $M$, the undampened
+sum $L$, and the scaled sum $S_g$ by
+\begin{equation}
+ M=\sum_t a_t,\qquad L=\sum_t a_te_t,\qquad
+ S_g=\sum_t g a_te_t.
+\end{equation}
+Assume $a_t\ge0$ and $-B\le e_t\le B$ for every $t$.
+The theorem \path{opbp_dampening_signed_contraction} adds
+$0\le\gamma\le1$ and proves
+\begin{equation}
+ -\gamma MB\le S_\gamma\le\gamma MB,
+ \qquad |S_\gamma|\le |L| .
+\end{equation}
+Since $\gamma$ is integer, this instance covers the endpoints.
+The theorem \path{opbp_dampening_signed_contraction_scaled} uses an
+integer numerator $g$ and denominator $s$, with $s>0$ and $0\le g\le s$,
+and proves
+\begin{equation}
+ -gMB\le S_g\le gMB,\qquad |S_g|\le |sL| .
+\end{equation}
+In common-denominator units this compares $S_g/s$ against $L$ and
+expresses the factor $g/s$. The proof factors $S_g=gL$ and uses
+integer absolute values. For weights $(2,3)$ and errors $(1,-2)$,
+Lean checks a signed witness with $g=2$, $s=3$, $L=-4$, and $S_g=-8$.
+It also checks nonzero projection witnesses at $D=2$.
+
+\subsection{Scope and Modeling Assumptions}
+\label{sec:opbp-scope}
+
+\paragraph{Provenance and mask integrity.}
+The runtime must assign provenance at segment tokenization before
+concatenation and carry each label to the activation position used by
+the intervention. Trusted sources can include system, user, and assistant
+channels under the runtime's policy. Tool results, web pages, email, and
+other external documents are treated as untrusted data in this model.
+Delimiter-like content in an untrusted span retains that span's label
+when metadata is assigned independently of its text. The Lean mask is a
+supplied Boolean. Authentication of the source, label integrity, and
+alignment through tokenization and execution are runtime obligations.
+
+\paragraph{Exact scale and real subspace fitting.}
+For $D>0$, the ordinary projector associated with the integer model is
+$P=Q/D$ after embedding its entries in the reals. The Lean proofs are
+over $\mathbb{Z}$ and take the Gram relation as a premise. In particular,
+they do not construct real singular vectors or implement this division.
+With $D=0$, all supplied columns are zero and $Q=0$, regardless of
+nominal column count. With $r=0$, the Gram premise is empty and the
+structure permits any $D$. A positive scale and meaningful retained
+dimensions are needed to interpret the model as removing nonzero
+control directions while leaving space for semantic readouts.
+
+At a layer, the proposed real construction fits $U_{\mathrm{ctrl}}$
+using the leading right singular vectors of the paired contrast matrix
+\begin{equation}
+ X_{\mathrm{ctrl}}=
+ \begin{bmatrix}
+ H_{\mathrm{u,imp}}-H_{\mathrm{u,sem}}\\[2pt]
+ \tfrac12(H_{\mathrm{t,imp}}-H_{\mathrm{u,sem}})
+ \end{bmatrix}.
+\end{equation}
+The rows compare paired untrusted imperative, untrusted semantic,
+and trusted imperative activations. The columns of $U_{\mathrm{sem}}$
+are leading right singular vectors of centered benign untrusted
+activations. The modeled control basis is
+\begin{equation}
+ C=\operatorname{orth}\!\bigl((I-U_{\mathrm{sem}}
+ U_{\mathrm{sem}}^\top)U_{\mathrm{ctrl}}\bigr).
+\end{equation}
+With exact orthonormal semantic columns and orthonormalization of the
+retained residual range, $C^\top C=I$ and $C^\top U_{\mathrm{sem}}=0$.
+In this real model $P=I-CC^\top$. A rank decision can remove all control
+directions in the residualization step. Cancellation concerns the
+retained residualized span. The extent to which that span captures
+instruction following and the semantic span captures factual utility
+depends on the fitted model and the data.
+
+\paragraph{Numerical and semantic scope.}
+For an approximate basis $C$, let $P_C=I-CC^\top$. Exact real arithmetic
+gives $C^\top P_C=-(C^\top C-I)C^\top$ and the bounds
+\begin{align}
+ \|C^\top P_C h\|_2
+ &\le\|C^\top C-I\|_2\|C^\top h\|_2,\\
+ |\langle s,P_C h-h\rangle|
+ &\le\|C^\top s\|_2\|C^\top h\|_2 .
+\end{align}
+These estimates are outside the Lean library. They distinguish a
+Gram defect from lack of orthogonality to a semantic direction.
+Floating-point evaluation adds rounding error. A nonzero leakage
+coefficient requires a bound on input magnitude for a uniform
+absolute guarantee. Under exact orthogonality, preservation applies
+to linear semantic readouts at the intervention point. Preservation of
+downstream predictions, summaries, or task behavior requires evidence
+about the subsequent computation. The normalized trusted branch is the
+identity on its current input. Bitwise identity is an implementation
+property that requires a passthrough path that preserves the input
+representation.
+
+\paragraph{Attention dynamics and operator norms.}
+In a Transformer the query and key computations can change $a_t$
+between evaluations even with a fixed mask. A change in the weights on
+trusted values can change the aggregate readout while each untrusted
+aligned readout remains zero. For several heads, a sufficient extension
+is to pull the final probe back through the output mixing and require the
+corresponding pullback condition at each head's value map. The Lean
+aggregation concerns one fixed-weight head. Later residual and nonlinear
+blocks may produce new components in a control span. The results do not
+establish behavioral non-interference over a generated sequence.
+
+For the real fixed-weight model with nonnegative normalized weights,
+let $\rho_{\mathcal U}=\sum_{t\in\mathcal U}a_t$,
+$\|\delta_t\|_2\le B$, and $0\le\gamma\le1$. The norm of a matrix below
+is the induced Euclidean operator norm. If $\Delta_\gamma$ is the change
+in the probe when untrusted values alone are dampened by $\gamma$, then
+$e_t=\langle w,W_VP\delta_t\rangle$ is the per-token error, so
+\begin{align}
+ |\Delta_\gamma|
+ &\le \gamma\rho_{\mathcal U}\,\|PW_V^\top w\|_2 B\\
+ &\le \gamma\rho_{\mathcal U}\,\|w\|_2\,\|W_VP\|_2 B .
+\end{align}
+The first inequality follows by symmetry of $P$, Cauchy--Schwarz,
+and the triangle inequality. This real-valued estimate uses a norm
+bound on $\delta_t$ and does not require $\delta_t$ to lie in the
+orthogonal complement. If the probe is exactly aligned, the sharper
+factor $\|PW_V^\top w\|_2$ vanishes. The Lean dampening theorems instead
+take a scalar error bound as input and contain no value matrix, probe,
+or operator norm.
+
+\paragraph{Training and evaluation.}
+OPBP-LoRA applies low-rank adaptation \cite{hu2022lora} with a
+contrastive privilege objective. In addition to supervised and margin
+terms, its proposed objective penalizes control energy and changes in
+semantic activations. For a nonempty layer set $\Lambda$, the terms are
+\begin{align}
+ R_{\mathrm c}
+ &=\frac{1}{|\Lambda|}\sum_{\ell\in\Lambda}
+ \frac{\|H_{\mathrm u}^{(\ell)} C^{(\ell)}\|_F^2}
+      {\|H_{\mathrm u}^{(\ell)}\|_F^2},\\
+ R_{\mathrm s}
+ &=\frac{1}{|\Lambda|}\sum_{\ell\in\Lambda}
+ \frac{\|(H_{\mathrm u}^{(\ell)}-H_{\mathrm{base}}^{(\ell)})
+              U_{\mathrm{sem}}^{(\ell)}\|_F^2}
+      {\|H_{\mathrm{base}}^{(\ell)}\|_F^2}.
+\end{align}
+The ratios require nonzero denominators. The matrices $H_{\mathrm u}$
+and $H_{\mathrm{base}}$ hold matched untrusted and reference activations.
+The full objective is
+\begin{equation}
+ \mathcal L_{\mathrm{SFT}}+\lambda_m\mathcal L_{\mathrm{margin}}
+ +\lambda_{\mathrm c}R_{\mathrm c}+\lambda_{\mathrm s}R_{\mathrm s}.
+\end{equation}
+OPBP-Hybrid combines this training with inference-time projection.
+The effects of training and of the
+combined intervention remain empirical questions. Preference-based
+defenses and evaluations using Greedy Coordinate Gradient (GCG) also
+address model behavior \cite{chen2025secalign,zou2023gcg}.

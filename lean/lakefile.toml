@@ -1,0 +1,6 @@
+name = "opbp_theory"
+version = "0.1.0"
+defaultTargets = ["OpbpTheory"]
+
+[[lean_lib]]
+name = "OpbpTheory"

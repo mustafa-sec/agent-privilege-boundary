@@ -1,0 +1,14 @@
+cff-version: "1.2.0"
+title: "Orthogonal Privilege Boundary Projection (OPBP)"
+message: "If you use this software, Pure Lean 4.36.0 formalization, or archived benchmark results, please cite this repository."
+type: software
+authors:
+  - family-names: Ahmed
+    given-names: Mustafa
+    affiliation: "Independent Researcher"
+    orcid: "https://orcid.org/0009-0006-7874-8328"
+repository-code: "https://github.com/mustafa-sec/agent-privilege-boundary"
+url: "https://github.com/mustafa-sec/agent-privilege-boundary"
+version: "1.0.0"
+date-released: "2026-12-04"
+license: MIT
